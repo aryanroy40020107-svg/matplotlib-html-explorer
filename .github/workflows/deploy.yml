@@ -1,0 +1,59 @@
+name: Build and Deploy Matplotlib Explorer
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout script repository
+        uses: actions/checkout@v4
+
+      - name: Sparse-checkout Matplotlib Milestones (v1.0.0 -> v3.0.0 -> Latest)
+        run: |
+          mkdir -p /tmp/repos
+          MPL_HOST="github.com"
+          MPL_PATH="matplotlib/matplotlib.git"
+          MPL_REPO="https://${MPL_HOST}/${MPL_PATH}"
+
+          T10=$(git ls-remote --tags --refs "$MPL_REPO" 'refs/tags/v1.0*' | awk -F/ '{print $3}' | sort -V | head -n 1)
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "$T10" "$MPL_REPO" "/tmp/repos/matplotlib-1.0.0"
+          git -C "/tmp/repos/matplotlib-1.0.0" sparse-checkout set --no-cone \
+            src \
+            lib/matplotlib/artist.py \
+            lib/matplotlib/figure.py
+
+          git clone --depth 1 --filter=blob:none --sparse --branch "v3.0.0" "$MPL_REPO" "/tmp/repos/matplotlib-3.0.0"
+          git -C "/tmp/repos/matplotlib-3.0.0" sparse-checkout set --no-cone \
+            src \
+            lib/matplotlib/artist.py \
+            lib/matplotlib/figure.py \
+            lib/matplotlib/path.py
+
+          git clone --depth 1 --filter=blob:none --sparse "$MPL_REPO" "/tmp/repos/matplotlib-latest"
+          git -C "/tmp/repos/matplotlib-latest" sparse-checkout set --no-cone \
+            src \
+            lib/matplotlib/artist.py \
+            lib/matplotlib/figure.py \
+            lib/matplotlib/path.py
+
+      - name: Generate Multi-Version Clickable HTML
+        run: |
+          python3 build_html.py /tmp/repos /tmp/site
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: /tmp/site
+
+      - name: Deploy to GitHub Pages
+        uses: actions/deploy-pages@v4
